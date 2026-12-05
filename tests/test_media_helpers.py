@@ -122,6 +122,46 @@ def test_first_entry_passes_through_a_single_result():
     assert media._first_entry({"title": "Solo"})["title"] == "Solo"
 
 
+# What a flat `ytsearch` for a bare artist name returns: the channel first.
+_CHANNEL = {"ie_key": "YoutubeTab", "title": "Artist",
+            "url": "https://www.youtube.com/channel/UC123"}
+_VIDEO = {"ie_key": "Youtube", "title": "Artist - Song",
+          "url": "https://www.youtube.com/watch?v=abc"}
+
+
+def test_first_entry_skips_a_channel_ranked_above_the_songs():
+    assert media._first_entry({"entries": [_CHANNEL, _VIDEO]}) is _VIDEO
+
+
+def test_first_entry_returns_none_when_only_channels_match():
+    assert media._first_entry({"entries": [_CHANNEL]}) is None
+
+
+@pytest.fixture
+def fake_run(monkeypatch):
+    """Replace yt-dlp with a canned flat search result; records the targets."""
+    targets: list[str] = []
+
+    async def run(opts, target):
+        targets.append(target)
+        return {"entries": [_CHANNEL, _VIDEO]}
+
+    monkeypatch.setattr(media, "_run", run)
+    return targets
+
+
+async def test_search_for_an_artist_name_queues_a_song_not_the_channel(fake_run):
+    track = await media.search("Artist")
+    assert track is not None and track["url"] == _VIDEO["url"]
+    # One flat result would be the channel alone, leaving nothing to fall back on.
+    assert fake_run == [f"ytsearch{media._SEARCH_CANDIDATES}:Artist"]
+
+
+async def test_search_many_leaves_channels_out(fake_run):
+    tracks = await media.search_many("Artist")
+    assert [t["url"] for t in tracks] == [_VIDEO["url"]]
+
+
 # Process teardown and failure classification moved to AudioStream when the
 # stderr-deadlock fix landed; they are covered against real subprocesses in
 # tests/test_audio_stream.py.

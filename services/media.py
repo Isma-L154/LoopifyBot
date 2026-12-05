@@ -98,11 +98,27 @@ if COOKIES_PATH and os.path.exists(COOKIES_PATH):
 
 # Search-prefix aliases users can type: "!play sc: lofi" → SoundCloud search.
 _SEARCH_PREFIXES = {
-    "sc:": "scsearch1:",
-    "soundcloud:": "scsearch1:",
-    "yt:": "ytsearch1:",
-    "youtube:": "ytsearch1:",
+    "sc:": "scsearch",
+    "soundcloud:": "scsearch",
+    "yt:": "ytsearch",
+    "youtube:": "ytsearch",
 }
+
+# Results `search` fetches to find one playable entry. For a bare artist name
+# YouTube ranks the artist's channel first, so a single result is often no song
+# at all. Flat results come from the same results page, so more costs nothing.
+_SEARCH_CANDIDATES = 5
+
+# yt-dlp's extractor for channels and playlists: a flat search lists them
+# alongside videos, but they are pages of videos, not something to stream.
+_CONTAINER_IE_KEY = "YoutubeTab"
+
+
+def _is_playable(entry: Optional[dict[str, Any]]) -> bool:
+    """Whether a search/playlist entry is a track; yt-dlp puts None for gone ones."""
+    if not entry:
+        return False
+    return entry.get("ie_key") != _CONTAINER_IE_KEY
 
 
 def _build_track(info: dict[str, Any], *, query: str = "") -> Track:
@@ -142,27 +158,28 @@ def _run(opts: dict[str, Any], target: str) -> asyncio.Future[Any]:
     return asyncio.get_running_loop().run_in_executor(None, _extract)
 
 
-def _search_target(query: str) -> tuple[str, bool]:
+def _search_target(query: str, results: int = 1) -> tuple[str, bool]:
     """
     Turn a user query into a yt-dlp target.
 
     Returns ``(target, is_flat_ok)``. URLs are extracted directly; bare terms
-    become a search (YouTube by default, or SoundCloud via an ``sc:`` prefix).
+    become a search for ``results`` hits (YouTube by default, or SoundCloud via
+    an ``sc:`` prefix).
     """
     lowered = query.lower()
     for prefix, engine in _SEARCH_PREFIXES.items():
         if lowered.startswith(prefix):
-            return engine + query[len(prefix):].strip(), True
+            return f"{engine}{results}:{query[len(prefix):].strip()}", True
     if is_url(query):
         return query, False          # extract it directly
-    return f"ytsearch1:{query}", True
+    return f"ytsearch{results}:{query}", True
 
 
 # ── Public API ────────────────────────────────────────────────────────
 
 async def search(query: str) -> Optional[Track]:
     """Resolve a single track from a search term or any supported URL."""
-    target, flat_ok = _search_target(query)
+    target, flat_ok = _search_target(query, results=_SEARCH_CANDIDATES)
     opts = {**YTDL_OPTIONS, "extract_flat": flat_ok}
     try:
         info = await _run(opts, target)
@@ -179,7 +196,7 @@ async def search_many(query: str, limit: int = 5) -> list[Track]:
     try:
         info = await _run(opts, f"ytsearch{limit}:{query}")
         entries = (info or {}).get("entries", [])
-        return [_build_track(e, query=query) for e in entries if e]
+        return [_build_track(e, query=query) for e in entries if _is_playable(e)]
     except Exception as e:
         log.warning("Multi-search failed for %r: %s", query, e)
         return []
@@ -239,8 +256,7 @@ async def is_public_url(url: str) -> bool:
 def _first_entry(info: Optional[dict[str, Any]]) -> Optional[dict[str, Any]]:
     """Unwrap the first playable entry from a search/playlist result."""
     if info and "entries" in info:
-        entries = [e for e in info["entries"] if e]
-        return entries[0] if entries else None
+        return next((e for e in info["entries"] if _is_playable(e)), None)
     return info
 
 
