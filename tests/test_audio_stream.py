@@ -6,8 +6,10 @@ yt-dlp) because the bugs being guarded against are about operating-system pipe
 behaviour and process reaping, which mocks cannot reproduce.
 """
 
+import os
 import subprocess
 import sys
+import tempfile
 
 import pytest
 
@@ -60,6 +62,17 @@ def test_stderr_is_never_a_pipe(monkeypatch):
 
     assert captured["stderr"] is not subprocess.PIPE
     assert captured["stderr"] is not None, "stderr must be captured, not discarded"
+
+
+def test_the_child_runs_in_a_writable_scratch_directory(spawned):
+    """
+    yt-dlp writes HLS fragments to its working directory even when streaming to
+    stdout, and the service's checkout is read-only, so that cannot be it.
+    """
+    stream = spawned("import os, sys; sys.stdout.write(os.getcwd())")
+    stream._proc.wait(timeout=30)
+    cwd = stream.stdout.read().decode()
+    assert os.path.samefile(cwd, tempfile.gettempdir())
 
 
 def test_a_process_flooding_stderr_still_delivers_audio(spawned):

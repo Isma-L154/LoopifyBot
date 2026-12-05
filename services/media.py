@@ -74,7 +74,13 @@ class Track(TypedDict):
 _PLAYER_CLIENTS = ("web_embedded", "mweb", "tv_embedded")
 
 # Shared by the metadata options and the streaming command, for the same reason.
-_FORMAT = "bestaudio/best"
+#
+# YouTube often offers no audio-only format any more (yt-dlp#12482, "SABR"), and
+# plain `best` then means a 1080p video downloaded only for its audio. A combined
+# format of at most 360p carries the same AAC audio at a fifth of the bandwidth,
+# and on YouTube it is the progressive MP4, which streams without HLS fragments.
+# `?` keeps formats with no known height (direct audio links) eligible.
+_FORMAT = "bestaudio/best[height<=?360]/best"
 _SOURCE_ADDRESS = "0.0.0.0"     # bind to IPv4; avoids some 403s
 
 # Base yt-dlp config shared by every call.
@@ -343,6 +349,11 @@ class AudioStream:
                 stdout=subprocess.PIPE,
                 stderr=errfile,
                 bufsize=64 * 1024,      # large buffer smooths delivery to FFmpeg
+                # yt-dlp writes HLS fragments (`--FragN.part`) to its working
+                # directory even with `-o -`, ignoring `-P temp:`. The service's
+                # checkout is read-only (ProtectHome), so run it in the temp dir,
+                # which the unit's PrivateTmp keeps private and writable.
+                cwd=tempfile.gettempdir(),
             )
         except Exception:
             _close_quietly(errfile)
