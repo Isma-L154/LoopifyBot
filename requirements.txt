@@ -1,7 +1,7 @@
 # Pinned so a deploy today installs what was actually tested. Bump these
 # deliberately and re-run the suite; do not let them float.
 discord.py[voice]==2.7.1
-lyricsgenius==3.18.1
+lyricsgenius==3.19.0
 # Capped below 1.6 by discord.py 2.7.1. pip-audit flags 1.5.0 for
 # PYSEC-2026-1448 / PYSEC-2026-3002, which are in libsodium's ed25519 point
 # validation — voice only uses its secretbox/AEAD ciphers, so the bot never
@@ -11,7 +11,7 @@ python-dotenv==1.2.4
 aiohttp==3.14.5
 # Never imported here: yt-dlp uses it for browser impersonation, which some
 # extractors require. Removing it breaks those sites, not an import.
-curl_cffi==0.17.0
+curl_cffi==0.17.1
 
 # Deliberately NOT pinned. YouTube changes its player, signature challenge and
 # extractors constantly, so a pinned yt-dlp stops resolving videos within weeks
